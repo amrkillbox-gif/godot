@@ -45,6 +45,7 @@
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/filter_line_edit.h"
+#include "editor/gui/node_help.h"
 #include "editor/scene/3d/node_3d_editor_plugin.h"
 #include "editor/scene/canvas_item_editor_plugin.h"
 #include "editor/script/script_editor_plugin.h"
@@ -178,6 +179,8 @@ void SceneTreeEditor::_gui_input(const Ref<InputEvent> &p_event) {
 	}
 }
 
+static constexpr int SAHM_BUTTON_HELP = 1000;
+
 void SceneTreeEditor::_cell_button_pressed(Object *p_item, int p_column, int p_id, MouseButton p_button) {
 	if (p_button != MouseButton::LEFT) {
 		return;
@@ -196,6 +199,13 @@ void SceneTreeEditor::_cell_button_pressed(Object *p_item, int p_column, int p_i
 	ERR_FAIL_NULL(n);
 
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	if (p_id == SAHM_BUTTON_HELP) {
+		warning->set_title(String::utf8("شرح العقدة"));
+		warning->set_text(sahm_get_node_help(n->get_class_name()));
+		warning->popup_centered();
+		return;
+	}
+
 	if (p_id == BUTTON_SUBSCENE) {
 		if (n == get_scene_node()) {
 			if (n && n->get_scene_inherited_state().is_valid()) {
@@ -294,6 +304,7 @@ void SceneTreeEditor::_cell_button_pressed(Object *p_item, int p_column, int p_i
 		// We don't want the first two newlines.
 		all_warnings = String("\n").join(lines).indent("    ").replace(U"    •", U"\n•").substr(2);
 
+		warning->set_title(TTR("Node Configuration Warning!"));
 		warning->set_text(all_warnings);
 		warning->popup_centered();
 
@@ -736,6 +747,10 @@ void SceneTreeEditor::_update_node(Node *p_node, TreeItem *p_item, bool p_part_o
 				p_item->add_button(0, get_editor_theme_icon(SNAME("Pin")), BUTTON_PIN, false, TTR("AnimationPlayer is pinned.\nClick to unpin."));
 			}
 		}
+	}
+
+	if (is_scene_tree_dock) {
+		p_item->add_button(0, get_editor_theme_icon(SNAME("Help")), SAHM_BUTTON_HELP, false, String::utf8("شرح العقدة"));
 	}
 
 	if (editor_selection) {
