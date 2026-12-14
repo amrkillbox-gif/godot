@@ -114,6 +114,14 @@ void ProjectManager::_notification(int p_what) {
 			_update_list_placeholder();
 			_titlebar_resized();
 			_update_compact_mode(true);
+
+			// Sahm Engine: welcome message.
+			AcceptDialog *welcome = memnew(AcceptDialog);
+			welcome->set_title(String::utf8("سهم 🏹"));
+			welcome->set_text(String::utf8("مرحبًا بك في سهم 🏹\nهنا فكرتك تتحول للعبة، من موبايلك.\nاضغط Create وابدأ أول مشروع!"));
+			welcome->set_ok_button_text(String::utf8("يلا نبدأ"));
+			add_child(welcome);
+			callable_mp((Window *)welcome, &Window::popup_centered).call_deferred(Size2i());
 		} break;
 
 		case NOTIFICATION_TRANSLATION_CHANGED: {
