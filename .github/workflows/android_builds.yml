@@ -110,6 +110,7 @@ jobs:
           cd platform/android/java
           ./gradlew generateGodotEditor
           cd ../../..
+          rm -f bin/android_editor_builds/*.aab
           ls -l bin/android_editor_builds/
 
       - name: Upload artifact
