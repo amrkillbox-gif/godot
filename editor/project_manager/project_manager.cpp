@@ -83,6 +83,42 @@
 
 #include "modules/modules_enabled.gen.h" // For gdscript, mono. (For editor help highlighter).
 
+// Sahm Engine: quick actions bar for touch screens and a night/light theme switch.
+static HBoxContainer *sahm_action_bar = nullptr;
+static Button *sahm_theme_button = nullptr;
+static bool sahm_compact = false;
+static bool sahm_has_selection = false;
+
+static void sahm_refresh_action_bar() {
+	if (sahm_action_bar) {
+		sahm_action_bar->set_visible(sahm_compact && sahm_has_selection);
+	}
+}
+
+static bool sahm_is_light_theme() {
+	return String(EditorSettings::get_singleton()->get_setting("interface/theme/color_preset")) == "Default";
+}
+
+static void sahm_update_theme_button() {
+	if (sahm_theme_button) {
+		sahm_theme_button->set_text(sahm_is_light_theme() ? String("Night") : String("Light"));
+	}
+}
+
+static void sahm_toggle_theme() {
+	EditorSettings *es = EditorSettings::get_singleton();
+	if (sahm_is_light_theme()) {
+		es->set_setting("interface/theme/color_preset", "Custom");
+		es->set_setting("interface/theme/base_color", Color(0.118, 0.106, 0.180));
+		es->set_setting("interface/theme/accent_color", Color(0.545, 0.361, 0.965));
+		es->set_setting("interface/theme/contrast", 0.3);
+	} else {
+		es->set_setting("interface/theme/color_preset", "Default");
+	}
+	es->save();
+	sahm_update_theme_button();
+}
+
 constexpr int GODOT4_CONFIG_VERSION = 5;
 
 ProjectManager *ProjectManager::singleton = nullptr;
@@ -202,6 +238,8 @@ void ProjectManager::_update_compact_mode(bool p_reset_threshold) {
 
 	bool compact_mode = get_size().width < compact_mode_threshold;
 	project_list_sidebar->set_visible(!compact_mode);
+	sahm_compact = compact_mode;
+	sahm_refresh_action_bar();
 }
 
 void ProjectManager::_update_size_limits() {
@@ -923,6 +961,9 @@ void ProjectManager::_update_project_buttons() {
 	run_btn->set_disabled(empty_selection || is_missing_project_selected);
 
 	erase_missing_btn->set_disabled(!project_list->is_any_project_missing());
+
+	sahm_has_selection = !empty_selection && !is_missing_project_selected;
+	sahm_refresh_action_bar();
 }
 
 void ProjectManager::_open_options_popup() {
@@ -1642,6 +1683,12 @@ ProjectManager::ProjectManager() {
 		right_hbox->set_stretch_ratio(1.0);
 		title_bar->add_child(right_hbox);
 
+		sahm_theme_button = memnew(Button);
+		sahm_theme_button->set_flat(true);
+		sahm_theme_button->connect(SceneStringName(pressed), callable_mp_static(&sahm_toggle_theme));
+		right_hbox->add_child(sahm_theme_button);
+		sahm_update_theme_button();
+
 		quick_settings_button = memnew(Button);
 		quick_settings_button->set_flat(true);
 		quick_settings_button->set_text(TTRC("Settings"));
@@ -1730,6 +1777,24 @@ ProjectManager::ProjectManager() {
 			HBoxContainer *project_list_hbox = memnew(HBoxContainer);
 			local_projects_vb->add_child(project_list_hbox);
 			project_list_hbox->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+
+			// Sahm: edit/run buttons under the list when a project is tapped (small screens).
+			sahm_action_bar = memnew(HBoxContainer);
+			sahm_action_bar->hide();
+			local_projects_vb->add_child(sahm_action_bar);
+
+			Button *sahm_edit_btn = memnew(Button);
+			sahm_edit_btn->set_text("Edit Project");
+			sahm_edit_btn->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			sahm_edit_btn->set_custom_minimum_size(Size2(0, 52) * EDSCALE);
+			sahm_edit_btn->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_open_selected_projects_check_recovery_mode));
+			sahm_action_bar->add_child(sahm_edit_btn);
+
+			Button *sahm_run_btn = memnew(Button);
+			sahm_run_btn->set_text("Run");
+			sahm_run_btn->set_custom_minimum_size(Size2(110, 52) * EDSCALE);
+			sahm_run_btn->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_run_project));
+			sahm_action_bar->add_child(sahm_run_btn);
 
 			project_list_panel = memnew(PanelContainer);
 			project_list_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
