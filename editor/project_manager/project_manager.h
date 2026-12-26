@@ -93,6 +93,18 @@ class ProjectManager : public Control {
 	Button *title_bar_logo = nullptr;
 	HBoxContainer *main_view_toggles = nullptr;
 	Button *quick_settings_button = nullptr;
+
+	// Sahm Engine: touch quick actions bar and night/light theme switch.
+	HBoxContainer *sahm_action_bar = nullptr;
+	Button *sahm_theme_button = nullptr;
+	bool sahm_compact = false;
+	bool sahm_has_selection = false;
+
+	void _sahm_refresh_action_bar();
+	bool _sahm_is_night_theme();
+	void _sahm_update_theme_button();
+	void _sahm_toggle_theme();
+	void _sahm_welcome_dismissed();
 	VBoxContainer *project_list_sidebar = nullptr;
 
 	int compact_mode_threshold = 0;

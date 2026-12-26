@@ -225,6 +225,10 @@ private:
 	PopupMenu *gizmos_menu = nullptr;
 	MenuButton *view_layout_menu = nullptr;
 
+	// Sahm: secondary toolbar groups live in this popup, opened by one "more" button.
+	Button *more_tools_button = nullptr;
+	PopupPanel *more_tools_popup = nullptr;
+
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
 	MenuButton *textures_layout_menu = nullptr;
 #endif
@@ -427,6 +431,7 @@ private:
 
 	void _preview_settings_changed();
 	void _sun_environ_settings_pressed();
+	void _more_tools_pressed();
 
 	void _add_sun_to_scene(bool p_already_added_environment = false);
 	void _add_environment_to_scene(bool p_already_added_sun = false);

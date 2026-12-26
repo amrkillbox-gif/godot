@@ -83,45 +83,69 @@
 
 #include "modules/modules_enabled.gen.h" // For gdscript, mono. (For editor help highlighter).
 
-// Sahm Engine: quick actions bar for touch screens and a night/light theme switch.
-static HBoxContainer *sahm_action_bar = nullptr;
-static Button *sahm_theme_button = nullptr;
-static bool sahm_compact = false;
-static bool sahm_has_selection = false;
+constexpr int GODOT4_CONFIG_VERSION = 5;
 
-static void sahm_refresh_action_bar() {
+ProjectManager *ProjectManager::singleton = nullptr;
+
+// Sahm Engine: quick actions bar for touch screens and a night/light theme switch.
+
+void ProjectManager::_sahm_refresh_action_bar() {
 	if (sahm_action_bar) {
 		sahm_action_bar->set_visible(sahm_compact && sahm_has_selection);
 	}
 }
 
-static bool sahm_is_light_theme() {
-	return String(EditorSettings::get_singleton()->get_setting("interface/theme/color_preset")) == "Default";
+bool ProjectManager::_sahm_is_night_theme() {
+	EditorSettings *es = EditorSettings::get_singleton();
+	return es && es->has_setting("sahm/theme/night_mode") && bool(es->get_setting("sahm/theme/night_mode"));
 }
 
-static void sahm_update_theme_button() {
+void ProjectManager::_sahm_update_theme_button() {
 	if (sahm_theme_button) {
-		sahm_theme_button->set_text(sahm_is_light_theme() ? String("Night") : String("Light"));
+		sahm_theme_button->set_text(_sahm_is_night_theme() ? String("Light") : String("Night"));
 	}
 }
 
-static void sahm_toggle_theme() {
+void ProjectManager::_sahm_toggle_theme() {
 	EditorSettings *es = EditorSettings::get_singleton();
-	if (sahm_is_light_theme()) {
+	if (!es) {
+		return;
+	}
+	if (!_sahm_is_night_theme()) {
+		// Save the user's current theme so toggling back restores it exactly,
+		// instead of overwriting their custom colors.
+		es->set_setting("sahm/theme/previous_preset", es->get_setting("interface/theme/color_preset"));
+		es->set_setting("sahm/theme/previous_base_color", es->get_setting("interface/theme/base_color"));
+		es->set_setting("sahm/theme/previous_accent_color", es->get_setting("interface/theme/accent_color"));
+		es->set_setting("sahm/theme/previous_contrast", es->get_setting("interface/theme/contrast"));
+		es->set_setting("sahm/theme/night_mode", true);
 		es->set_setting("interface/theme/color_preset", "Custom");
 		es->set_setting("interface/theme/base_color", Color(0.118, 0.106, 0.180));
 		es->set_setting("interface/theme/accent_color", Color(0.545, 0.361, 0.965));
 		es->set_setting("interface/theme/contrast", 0.3);
 	} else {
-		es->set_setting("interface/theme/color_preset", "Default");
+		es->set_setting("sahm/theme/night_mode", false);
+		if (es->has_setting("sahm/theme/previous_preset")) {
+			es->set_setting("interface/theme/color_preset", es->get_setting("sahm/theme/previous_preset"));
+			es->set_setting("interface/theme/base_color", es->get_setting("sahm/theme/previous_base_color"));
+			es->set_setting("interface/theme/accent_color", es->get_setting("sahm/theme/previous_accent_color"));
+			es->set_setting("interface/theme/contrast", es->get_setting("sahm/theme/previous_contrast"));
+		} else {
+			es->set_setting("interface/theme/color_preset", "Default");
+		}
 	}
+	es->notify_changes();
 	es->save();
-	sahm_update_theme_button();
+	_sahm_update_theme_button();
 }
 
-constexpr int GODOT4_CONFIG_VERSION = 5;
-
-ProjectManager *ProjectManager::singleton = nullptr;
+void ProjectManager::_sahm_welcome_dismissed() {
+	EditorSettings *es = EditorSettings::get_singleton();
+	if (es) {
+		es->set_setting("sahm/welcome_shown", true);
+		es->save();
+	}
+}
 
 // Notifications.
 
@@ -151,13 +175,18 @@ void ProjectManager::_notification(int p_what) {
 			_titlebar_resized();
 			_update_compact_mode(true);
 
-			// Sahm Engine: welcome message.
-			AcceptDialog *welcome = memnew(AcceptDialog);
-			welcome->set_title(String::utf8("سهم 🏹"));
-			welcome->set_text(String::utf8("مرحبًا بك في سهم 🏹\nهنا فكرتك تتحول للعبة، من موبايلك.\nاضغط Create وابدأ أول مشروع!"));
-			welcome->set_ok_button_text(String::utf8("يلا نبدأ"));
-			add_child(welcome);
-			callable_mp((Window *)welcome, &Window::popup_centered).call_deferred(Size2i());
+			// Sahm Engine: welcome message, shown only on first launch.
+			EditorSettings *es = EditorSettings::get_singleton();
+			if (!es || !es->has_setting("sahm/welcome_shown") || !bool(es->get_setting("sahm/welcome_shown"))) {
+				AcceptDialog *welcome = memnew(AcceptDialog);
+				welcome->set_title(String::utf8("سهم 🏹"));
+				welcome->set_text(String::utf8("مرحبًا بك في سهم 🏹\nهنا فكرتك تتحول للعبة، من موبايلك.\nاضغط Create وابدأ أول مشروع!"));
+				welcome->set_ok_button_text(String::utf8("يلا نبدأ"));
+				welcome->connect(SceneStringName(confirmed), callable_mp(this, &ProjectManager::_sahm_welcome_dismissed));
+				welcome->connect(SceneStringName(canceled), callable_mp(this, &ProjectManager::_sahm_welcome_dismissed));
+				add_child(welcome);
+				callable_mp((Window *)welcome, &Window::popup_centered).call_deferred(Size2i());
+			}
 		} break;
 
 		case NOTIFICATION_TRANSLATION_CHANGED: {
@@ -239,7 +268,7 @@ void ProjectManager::_update_compact_mode(bool p_reset_threshold) {
 	bool compact_mode = get_size().width < compact_mode_threshold;
 	project_list_sidebar->set_visible(!compact_mode);
 	sahm_compact = compact_mode;
-	sahm_refresh_action_bar();
+	_sahm_refresh_action_bar();
 }
 
 void ProjectManager::_update_size_limits() {
@@ -963,7 +992,7 @@ void ProjectManager::_update_project_buttons() {
 	erase_missing_btn->set_disabled(!project_list->is_any_project_missing());
 
 	sahm_has_selection = !empty_selection && !is_missing_project_selected;
-	sahm_refresh_action_bar();
+	_sahm_refresh_action_bar();
 }
 
 void ProjectManager::_open_options_popup() {
@@ -1685,9 +1714,9 @@ ProjectManager::ProjectManager() {
 
 		sahm_theme_button = memnew(Button);
 		sahm_theme_button->set_flat(true);
-		sahm_theme_button->connect(SceneStringName(pressed), callable_mp_static(&sahm_toggle_theme));
+		sahm_theme_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_sahm_toggle_theme));
 		right_hbox->add_child(sahm_theme_button);
-		sahm_update_theme_button();
+		_sahm_update_theme_button();
 
 		quick_settings_button = memnew(Button);
 		quick_settings_button->set_flat(true);

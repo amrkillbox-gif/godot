@@ -804,6 +804,13 @@ void Node3DEditor::_menu_gizmo_toggled(int p_option) {
 }
 
 void Node3DEditor::_menu_item_pressed(int p_option) {
+	// Sahm: one-shot actions from the "More Tools" popup close it, so the user
+	// can start working in the viewport right away. Toggle options and nested
+	// menus (snap, environment, transform, view) keep it open.
+	if (more_tools_popup && (p_option == MENU_TOOL_LIST_SELECT || p_option == MENU_RULER || p_option == MENU_LOCK_SELECTED || p_option == MENU_UNLOCK_SELECTED || p_option == MENU_GROUP_SELECTED || p_option == MENU_UNGROUP_SELECTED)) {
+		more_tools_popup->hide();
+	}
+
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	switch (p_option) {
 		case MENU_TOOL_TRANSFORM:
@@ -2303,6 +2310,13 @@ void Node3DEditor::_snap_selected_nodes_to_floor() {
 	}
 }
 
+void Node3DEditor::_more_tools_pressed() {
+	Vector2 pos = more_tools_button->get_screen_position() + Vector2(0, more_tools_button->get_size().height);
+	more_tools_popup->set_position(pos);
+	more_tools_popup->reset_size();
+	more_tools_popup->popup();
+}
+
 void Node3DEditor::_sun_environ_settings_pressed() {
 	Vector2 pos = sun_environ_settings->get_screen_position() + sun_environ_settings->get_size();
 	sun_environ_popup->set_position(pos - Vector2(sun_environ_popup->get_contents_minimum_size().width / 2, 0));
@@ -3462,12 +3476,24 @@ Node3DEditor::Node3DEditor() {
 	tool_button[TOOL_MODE_SELECT]->set_accessibility_name(TTRC("Select Mode"));
 	tool_button[TOOL_MODE_SELECT]->set_button_icon(EditorIconManager::get_icon(SNAME("ToolSelect")));
 
-	VSeparator *vsep = memnew(VSeparator);
-	vsep->set_theme_type_variation("VSeparatorButtonGroup");
-	tool_button_hbox->add_child(vsep);
+	// Sahm: a single "more" button replaces the secondary toolbar groups, which now live in a popup.
+	more_tools_button = memnew(Button);
+	tool_button_hbox->add_child(more_tools_button);
+	more_tools_button->set_theme_type_variation(SceneStringName(FlatButton));
+	more_tools_button->set_tooltip_text(TTRC("More Tools"));
+	more_tools_button->set_accessibility_name(TTRC("More Tools"));
+	more_tools_button->set_button_icon(EditorIconManager::get_icon(SNAME("MoreOptions")));
+	more_tools_button->connect(SceneStringName(pressed), callable_mp(this, &Node3DEditor::_more_tools_pressed));
+
+	more_tools_popup = memnew(PopupPanel);
+	add_child(more_tools_popup);
+	VBoxContainer *more_vbox = memnew(VBoxContainer);
+	more_tools_popup->add_child(more_vbox);
+
+	HBoxContainer *select_tools_hbox = EditorToolbarGroup::create(more_vbox);
 
 	tool_button[TOOL_MODE_LIST_SELECT] = memnew(Button);
-	tool_button_hbox->add_child(tool_button[TOOL_MODE_LIST_SELECT]);
+	select_tools_hbox->add_child(tool_button[TOOL_MODE_LIST_SELECT]);
 	tool_button[TOOL_MODE_LIST_SELECT]->set_toggle_mode(true);
 	tool_button[TOOL_MODE_LIST_SELECT]->set_theme_type_variation(SceneStringName(FlatButton));
 	tool_button[TOOL_MODE_LIST_SELECT]->connect(SceneStringName(pressed), callable_mp(this, &Node3DEditor::_menu_item_pressed).bind(MENU_TOOL_LIST_SELECT));
@@ -3476,7 +3502,7 @@ Node3DEditor::Node3DEditor() {
 	tool_button[TOOL_MODE_LIST_SELECT]->set_button_icon(EditorIconManager::get_icon(SNAME("ListSelect")));
 
 	tool_button[TOOL_RULER] = memnew(Button);
-	tool_button_hbox->add_child(tool_button[TOOL_RULER]);
+	select_tools_hbox->add_child(tool_button[TOOL_RULER]);
 	tool_button[TOOL_RULER]->set_toggle_mode(true);
 	tool_button[TOOL_RULER]->set_theme_type_variation(SceneStringName(FlatButton));
 	tool_button[TOOL_RULER]->connect(SceneStringName(pressed), callable_mp(this, &Node3DEditor::_menu_item_pressed).bind(MENU_RULER));
@@ -3485,10 +3511,8 @@ Node3DEditor::Node3DEditor() {
 	tool_button[TOOL_RULER]->set_accessibility_name(TTRC("Ruler Mode"));
 	tool_button[TOOL_RULER]->set_button_icon(EditorIconManager::get_icon(SNAME("Ruler")));
 
-	main_flow->add_child(memnew(VSeparator));
-
 	HBoxContainer *lock_group_hbox = memnew(HBoxContainer);
-	main_flow->add_child(lock_group_hbox);
+	more_vbox->add_child(lock_group_hbox);
 
 	tool_button[TOOL_LOCK_SELECTED] = memnew(Button);
 	lock_group_hbox->add_child(tool_button[TOOL_LOCK_SELECTED]);
@@ -3530,10 +3554,8 @@ Node3DEditor::Node3DEditor() {
 	tool_button[TOOL_UNGROUP_SELECTED]->set_accessibility_name(TTRC("Ungroup"));
 	tool_button[TOOL_UNGROUP_SELECTED]->set_button_icon(EditorIconManager::get_icon(SNAME("Ungroup")));
 
-	main_flow->add_child(memnew(VSeparator));
-
 	HBoxContainer *misc_hbox = memnew(HBoxContainer);
-	main_flow->add_child(misc_hbox);
+	more_vbox->add_child(misc_hbox);
 
 	tool_option_button[TOOL_OPT_LOCAL_COORDS] = memnew(Button);
 	misc_hbox->add_child(tool_option_button[TOOL_OPT_LOCAL_COORDS]);
@@ -3566,9 +3588,7 @@ Node3DEditor::Node3DEditor() {
 	tool_option_button[TOOL_OPT_PRESERVE_CHILDREN_TRANSFORM]->set_tooltip_text(TTRC("When enabled, transforming a node will preserve the global transform of its children.\nThis also applies when editing transform properties in the Inspector."));
 	tool_option_button[TOOL_OPT_PRESERVE_CHILDREN_TRANSFORM]->set_button_icon(EditorIconManager::get_icon(SNAME("Pin")));
 
-	main_flow->add_child(memnew(VSeparator));
-
-	HBoxContainer *snap_hbox = EditorToolbarGroup::create(main_flow);
+	HBoxContainer *snap_hbox = EditorToolbarGroup::create(more_vbox);
 
 	tool_option_button[TOOL_OPT_USE_SNAP] = memnew(Button);
 	snap_hbox->add_child(tool_option_button[TOOL_OPT_USE_SNAP]);
@@ -3603,9 +3623,7 @@ Node3DEditor::Node3DEditor() {
 	snap_p->add_shortcut(ED_SHORTCUT("spatial_editor/configure_snap", TTRC("Configure Snap...")), MENU_TRANSFORM_CONFIGURE_SNAP);
 	snap_p->connect(SceneStringName(id_pressed), callable_mp(this, &Node3DEditor::_menu_item_pressed));
 
-	main_flow->add_child(memnew(VSeparator));
-
-	HBoxContainer *environment_hbox = EditorToolbarGroup::create(main_flow);
+	HBoxContainer *environment_hbox = EditorToolbarGroup::create(more_vbox);
 
 	sun_button = memnew(Button);
 	sun_button->set_tooltip_text(TTRC("Toggle preview sunlight.\nIf a DirectionalLight3D node is added to the scene, preview sunlight is disabled."));
@@ -3639,10 +3657,8 @@ Node3DEditor::Node3DEditor() {
 
 	environment_hbox->add_child(sun_environ_settings);
 
-	main_flow->add_child(memnew(VSeparator));
-
 	HBoxContainer *transform_view_hbox = memnew(HBoxContainer);
-	main_flow->add_child(transform_view_hbox);
+	more_vbox->add_child(transform_view_hbox);
 
 	// Drag and drop support;
 	preview_node = memnew(Node3D);
@@ -3703,7 +3719,6 @@ Node3DEditor::Node3DEditor() {
 	view_layout_menu->set_switch_on_hover(true);
 	view_layout_menu->set_shortcut_context(this);
 	transform_view_hbox->add_child(view_layout_menu);
-	transform_view_hbox->add_child(memnew(VSeparator));
 
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
 	textures_button = memnew(Button);
