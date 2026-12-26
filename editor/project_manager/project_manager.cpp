@@ -183,7 +183,7 @@ void ProjectManager::_notification(int p_what) {
 				welcome->set_text(String::utf8("مرحبًا بك في سهم 🏹\nهنا فكرتك تتحول للعبة، من موبايلك.\nاضغط Create وابدأ أول مشروع!"));
 				welcome->set_ok_button_text(String::utf8("يلا نبدأ"));
 				welcome->connect(SceneStringName(confirmed), callable_mp(this, &ProjectManager::_sahm_welcome_dismissed));
-				welcome->connect(SceneStringName(canceled), callable_mp(this, &ProjectManager::_sahm_welcome_dismissed));
+				welcome->connect(SNAME("canceled"), callable_mp(this, &ProjectManager::_sahm_welcome_dismissed));
 				add_child(welcome);
 				callable_mp((Window *)welcome, &Window::popup_centered).call_deferred(Size2i());
 			}
