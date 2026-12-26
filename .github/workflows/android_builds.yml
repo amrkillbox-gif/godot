@@ -28,6 +28,17 @@ jobs:
               arch=arm64
               production=yes
               optimize=size
+          # Export templates job: builds template_debug here and
+          # template_release in a second compilation step below, then
+          # packages both into one android-export-templates artifact.
+          - name: Templates (target=template_debug + template_release)
+            cache-name: android-export-templates
+            target: template_debug
+            instrumented_tests: false
+            scons-flags: >-
+              arch=arm64
+              production=yes
+              optimize=size
 
     steps:
       - name: Checkout
@@ -90,6 +101,17 @@ jobs:
           platform: android
           target: ${{ matrix.target }}
 
+      # The templates job also needs the release native library so that
+      # generateGodotTemplates can package android_release.apk alongside
+      # android_debug.apk in the same artifact.
+      - name: Compilation (template_release)
+        if: matrix.target == 'template_debug'
+        uses: ./.github/actions/godot-build
+        with:
+          scons-flags: ${{ env.SCONS_FLAGS }} ${{ matrix.scons-flags }} profiler=${{ steps.perfetto_sdk.outputs.PROFILER_ENABLED }} swappy=${{ steps.swappy_sdk.outputs.SWAPPY_ENABLED }} accesskit=${{ steps.accesskit-sdk.outputs.ACCESSKIT_ENABLED }}
+          platform: android
+          target: template_release
+
       - name: Save Godot build cache
         uses: ./.github/actions/godot-cache-save
         with:
@@ -102,6 +124,26 @@ jobs:
           cd platform/android/java
           ./gradlew generateGodotTemplates
           cd ../../..
+          ls -l bin/
+          # Fail loudly if either template APK was not produced.
+          test -f bin/android_debug.apk
+          test -f bin/android_release.apk
+          test -f bin/android_source.zip
+          # Package a .tpz so the templates can be installed from file in
+          # the editor's Export Template Manager (no mirrors needed).
+          # version.txt must match the editor version, e.g. 4.8.1.rc.
+          VERSION=$(python3 -c "import version; print(f'{version.major}.{version.minor}.{version.patch}.{version.status}')")
+          echo "$VERSION" > bin/version.txt
+          cd bin
+          zip -j sahm-export-templates.tpz \
+            android_debug.apk \
+            android_release.apk \
+            android_source.zip \
+            godot-lib.template_debug.aar \
+            godot-lib.template_release.aar \
+            version.txt
+          cd ..
+          rm -f bin/*-native-symbols.zip
           ls -l bin/
 
       - name: Generate Godot editor
