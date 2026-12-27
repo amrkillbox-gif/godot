@@ -210,10 +210,11 @@ void SahmVipGate::_on_request_completed(int p_result, int p_response_code, const
 	}
 }
 
-void SahmVipGate::_shortcut_input(const Ref<InputEvent> &p_event) {
+void SahmVipGate::shortcut_input(const Ref<InputEvent> &p_event) {
 	// While the gate is up, editor shortcuts behind it must not work. Text
 	// typing still reaches the LineEdit because GUI input runs before
-	// shortcut input.
+	// shortcut input. Note: the C++ virtual is Node::shortcut_input; the
+	// underscored _shortcut_input is only the script (GDVIRTUAL) name.
 	accept_event();
 }
 
@@ -229,6 +230,11 @@ SahmVipGate::SahmVipGate() {
 	set_layout_direction(LAYOUT_DIRECTION_RTL);
 	set_z_index(4096);
 	set_process_shortcut_input(true);
+	// Controls without a shortcut context are called only after every
+	// context control (SceneTree::_call_input_pause), so editor shortcuts
+	// could fire first. Using the gate itself as context puts it in the
+	// main pass while focus is on the code field inside it.
+	set_shortcut_context(this);
 
 	ColorRect *background = memnew(ColorRect);
 	background->set_color(Color(0.07, 0.04, 0.14, 1.0)); // Deep Sahm purple.

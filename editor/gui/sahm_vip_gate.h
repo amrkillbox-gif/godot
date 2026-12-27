@@ -57,7 +57,7 @@ class SahmVipGate : public Control {
 
 protected:
 	void _notification(int p_what);
-	virtual void _shortcut_input(const Ref<InputEvent> &p_event) override;
+	virtual void shortcut_input(const Ref<InputEvent> &p_event) override;
 
 public:
 	// True when this device already activated successfully in a past launch.
