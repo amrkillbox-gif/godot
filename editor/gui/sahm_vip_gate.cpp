@@ -49,7 +49,7 @@
 // Sahm VIP activation server. Change this one line after deploying the
 // server in workspace/sahm-vip/server (see its README). The EditorSettings
 // key "sahm/vip_server_url" can override it while testing a staging server.
-static const char *SAHM_VIP_DEFAULT_SERVER_URL = "https://sahm-vip.vercel.app/api/activate";
+static const char *SAHM_VIP_DEFAULT_SERVER_URL = "https://sahm-vip-server.vercel.app/api/activate";
 
 static Ref<StyleBoxFlat> _make_style(const Color &p_color, int p_radius) {
 	Ref<StyleBoxFlat> style;
