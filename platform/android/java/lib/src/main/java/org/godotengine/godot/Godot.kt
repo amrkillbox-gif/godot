@@ -376,7 +376,7 @@ class Godot private constructor(val context: Context) {
 		if (enabled) {
 			ViewCompat.setOnApplyWindowInsetsListener(rootView) { v: View, insets: WindowInsetsCompat ->
 				v.post {
-					resetVirtualKeyboardHeight(insets)
+					resetVirtualKeyboardHeight(v, insets)
 				}
 				WindowInsetsCompat.CONSUMED
 			}
@@ -408,7 +408,7 @@ class Godot private constructor(val context: Context) {
 						v.setPadding(windowInsets.left, windowInsets.top, windowInsets.right, windowInsets.bottom)
 					}
 
-					resetVirtualKeyboardHeight(insets)
+					resetVirtualKeyboardHeight(v, insets)
 				}
 				WindowInsetsCompat.CONSUMED
 			}
@@ -423,13 +423,19 @@ class Godot private constructor(val context: Context) {
 		}
 	}
 
-	private fun resetVirtualKeyboardHeight(insets: WindowInsetsCompat) {
-		val isImeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
-		val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-
-		if (isImeVisible && !isImeAnimating) {
-			GodotLib.setVirtualKeyboardHeight(imeBottom)
+	private fun resetVirtualKeyboardHeight(rootView: View, insets: WindowInsetsCompat) {
+		if (isImeAnimating) {
+			return
 		}
+		// Sahm: also reset the height to 0 when the keyboard is hidden.
+		// Upstream only set it while visible, so a close without a completed
+		// IME animation left a stale height and the editor stayed shrunk.
+		val imeBottom = if (insets.isVisible(WindowInsetsCompat.Type.ime())) {
+			insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+		} else {
+			0
+		}
+		GodotLib.setVirtualKeyboardHeight(maxOf(imeBottom - rootView.paddingBottom, 0))
 	}
 
 	/**
@@ -630,11 +636,12 @@ class Godot private constructor(val context: Context) {
 					isImeAnimating = imeAnimation != null
 
 					// Update keyboard height based on IME animation.
+					// Sahm: use the interpolated insets handed to onProgress
+					// directly instead of start/end interpolation, whose end
+					// value can be stale (still full) when hiding.
 					if (imeAnimation != null) {
-						val interpolatedFraction = imeAnimation.interpolatedFraction
-						// Linear interpolation between start and end values.
-						val keyboardHeight = startBottom * (1.0f - interpolatedFraction) + endBottom * interpolatedFraction
-						val finalHeight = maxOf(keyboardHeight.toInt() - topView.rootView.paddingBottom, 0)
+						val imeBottom = windowInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+						val finalHeight = maxOf(imeBottom - topView.rootView.paddingBottom, 0)
 						GodotLib.setVirtualKeyboardHeight(finalHeight)
 					}
 					return windowInsets
@@ -642,6 +649,9 @@ class Godot private constructor(val context: Context) {
 
 				override fun onEnd(animation: WindowInsetsAnimationCompat) {
 					isImeAnimating = false
+					// Sahm: always sync the settled height (0 when hidden) so a
+					// cancelled or short-stopped animation cannot leave residue.
+					ViewCompat.getRootWindowInsets(topView)?.let { resetVirtualKeyboardHeight(topView, it) }
 					// Fixes an issue on Android 10 and older where immersive mode gets auto disabled after the keyboard is hidden on some devices.
 					if (useImmersive.get() && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
 						runOnHostThread {
