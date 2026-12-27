@@ -47,6 +47,7 @@
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_title_bar.h"
 #include "editor/gui/editor_version_button.h"
+#include "editor/gui/sahm_vip_gate.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/project_manager/engine_update_label.h"
 #include "editor/project_manager/project_dialog.h"
@@ -175,9 +176,12 @@ void ProjectManager::_notification(int p_what) {
 			_update_list_placeholder();
 			_titlebar_resized();
 
+			// Sahm VIP only (sahm-vip branch): activation gate before use.
+			SahmVipGate::show_if_needed(this);
+
 			// Sahm Engine: welcome message, shown only on first launch.
 			EditorSettings *es = EditorSettings::get_singleton();
-			if (!es || !es->has_setting("sahm/welcome_shown") || !bool(es->get_setting("sahm/welcome_shown"))) {
+			if (SahmVipGate::is_activated() && (!es || !es->has_setting("sahm/welcome_shown") || !bool(es->get_setting("sahm/welcome_shown")))) {
 				AcceptDialog *welcome = memnew(AcceptDialog);
 				welcome->set_title(String::utf8("سهم 🏹"));
 				welcome->set_text(String::utf8("مرحبًا بك في سهم 🏹\nهنا فكرتك تتحول للعبة، من موبايلك.\nاضغط Create وابدأ أول مشروع!"));
