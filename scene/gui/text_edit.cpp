@@ -2806,7 +2806,31 @@ void TextEdit::gui_input(const Ref<InputEvent> &p_gui_input) {
 			return;
 		}
 
-		if (touch->is_pressed() && !touch->is_double_tap()) {
+		// Sahm: long-press selects the word under the finger and a following
+		// drag extends the selection (pre-4.8 behavior). In 4.8 a plain drag
+		// scrolls and only double-tap-hold-drag selects.
+		if (touch->is_pressed() && touch->is_long_press() && selecting_enabled) {
+			touch_dragging_starting = false;
+			touch_dragging_in_progress = false;
+			_cancel_inertial_scroll();
+
+			Vector2i touch_pos = touch->get_position();
+			if (is_layout_rtl()) {
+				touch_pos.x = get_size().x - touch_pos.x;
+			}
+			Point2i pos = get_line_column_at_pos(touch_pos);
+			remove_secondary_carets();
+			deselect();
+			set_caret_line(pos.y, false, true, -1, 0);
+			set_caret_column(pos.x, false, 0);
+			set_selection_mode(SelectionMode::SELECTION_MODE_WORD);
+			_update_selection_mode_word(true);
+			accept_event();
+			queue_redraw();
+			return;
+		}
+
+		if (touch->is_pressed() && !touch->is_double_tap() && !touch->is_long_press()) {
 			if (draw_minimap) {
 				_update_minimap_click();
 				if (dragging_minimap) {
@@ -2831,7 +2855,7 @@ void TextEdit::gui_input(const Ref<InputEvent> &p_gui_input) {
 			set_process_internal(true);
 		}
 
-		if ((touch->is_pressed() && touch->is_double_tap()) || (touch->is_released() && !touch->is_double_tap() && !touch_dragging_in_progress && !pan_gesture_performed)) {
+		if ((touch->is_pressed() && touch->is_double_tap()) || (touch->is_released() && !touch->is_double_tap() && !touch_dragging_in_progress && !pan_gesture_performed && !dragging_selection)) {
 			// Otherwise, if we receive a double touch press event, or a single touch release event with no touch dragging having occurred,
 			// we process as a regular tap, similar to how mouse click are handled above omitting logic not relevant to touch taps.
 			// Notice that a key difference from the mouse click handling logic and double tap events is that for single tap, we apply the logic below on release instead of on press.

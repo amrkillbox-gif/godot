@@ -9121,6 +9121,9 @@ EditorNode::EditorNode() {
 	scene_root->set_translation_domain(StringName());
 	scene_root->set_embedding_subwindows(true);
 	scene_root->set_disable_3d(true);
+	// Sahm: let the editor theme background show through in the 2D editor
+	// instead of the project's (often black) default clear color.
+	scene_root->set_transparent_background(true);
 	scene_root->set_disable_input(true);
 	scene_root->set_as_audio_listener_2d(true);
 

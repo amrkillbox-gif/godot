@@ -461,8 +461,10 @@ class Godot private constructor(val context: Context) {
 				!isEditorBuild()
 			}
 
-			if (isEditorBuild() && orientation == Configuration.ORIENTATION_PORTRAIT) {
-				hasStatusBar = true
+			// Sahm: keep the status bar hidden in the editor in both
+			// orientations, like Godot 4.7 (fullscreen editor theme).
+			if (isEditorBuild()) {
+				hasStatusBar = false
 			}
 
 			val types = if (hasStatusBar) {
@@ -809,11 +811,9 @@ class Godot private constructor(val context: Context) {
 				val window = getActivity()?.window
 				if (window != null) {
 					val controller = WindowInsetsControllerCompat(window, window.decorView)
-					if (orientation == Configuration.ORIENTATION_PORTRAIT) {
-						controller.show(WindowInsetsCompat.Type.statusBars())
-					} else {
-						controller.hide(WindowInsetsCompat.Type.statusBars())
-					}
+					// Sahm: always hide the status bar in the editor,
+					// in portrait and landscape alike (4.7 behavior).
+					controller.hide(WindowInsetsCompat.Type.statusBars())
 				}
 			}
 		}
