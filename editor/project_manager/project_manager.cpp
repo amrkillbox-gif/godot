@@ -86,6 +86,68 @@ constexpr int GODOT4_CONFIG_VERSION = 5;
 
 ProjectManager *ProjectManager::singleton = nullptr;
 
+// Sahm Engine: quick actions bar for touch screens and a night/light theme switch.
+
+void ProjectManager::_sahm_refresh_action_bar() {
+	if (sahm_action_bar) {
+		// Godot 4.7 has no compact mode, so the bar shows whenever a valid
+		// project is selected, on every screen size.
+		sahm_action_bar->set_visible(sahm_has_selection);
+	}
+}
+
+bool ProjectManager::_sahm_is_night_theme() {
+	EditorSettings *es = EditorSettings::get_singleton();
+	return es && es->has_setting("sahm/theme/night_mode") && bool(es->get_setting("sahm/theme/night_mode"));
+}
+
+void ProjectManager::_sahm_update_theme_button() {
+	if (sahm_theme_button) {
+		sahm_theme_button->set_text(_sahm_is_night_theme() ? String("Light") : String("Night"));
+	}
+}
+
+void ProjectManager::_sahm_toggle_theme() {
+	EditorSettings *es = EditorSettings::get_singleton();
+	if (!es) {
+		return;
+	}
+	if (!_sahm_is_night_theme()) {
+		// Save the user's current theme so toggling back restores it exactly,
+		// instead of overwriting their custom colors.
+		es->set_setting("sahm/theme/previous_preset", es->get_setting("interface/theme/color_preset"));
+		es->set_setting("sahm/theme/previous_base_color", es->get_setting("interface/theme/base_color"));
+		es->set_setting("sahm/theme/previous_accent_color", es->get_setting("interface/theme/accent_color"));
+		es->set_setting("sahm/theme/previous_contrast", es->get_setting("interface/theme/contrast"));
+		es->set_setting("sahm/theme/night_mode", true);
+		es->set_setting("interface/theme/color_preset", "Custom");
+		es->set_setting("interface/theme/base_color", Color(0.118, 0.106, 0.180));
+		es->set_setting("interface/theme/accent_color", Color(0.545, 0.361, 0.965));
+		es->set_setting("interface/theme/contrast", 0.3);
+	} else {
+		es->set_setting("sahm/theme/night_mode", false);
+		if (es->has_setting("sahm/theme/previous_preset")) {
+			es->set_setting("interface/theme/color_preset", es->get_setting("sahm/theme/previous_preset"));
+			es->set_setting("interface/theme/base_color", es->get_setting("sahm/theme/previous_base_color"));
+			es->set_setting("interface/theme/accent_color", es->get_setting("sahm/theme/previous_accent_color"));
+			es->set_setting("interface/theme/contrast", es->get_setting("sahm/theme/previous_contrast"));
+		} else {
+			es->set_setting("interface/theme/color_preset", "Default");
+		}
+	}
+	es->notify_changes();
+	es->save();
+	_sahm_update_theme_button();
+}
+
+void ProjectManager::_sahm_welcome_dismissed() {
+	EditorSettings *es = EditorSettings::get_singleton();
+	if (es) {
+		es->set_setting("sahm/welcome_shown", true);
+		es->save();
+	}
+}
+
 // Notifications.
 
 void ProjectManager::_notification(int p_what) {
@@ -112,6 +174,19 @@ void ProjectManager::_notification(int p_what) {
 			_select_main_view(MAIN_VIEW_PROJECTS);
 			_update_list_placeholder();
 			_titlebar_resized();
+
+			// Sahm Engine: welcome message, shown only on first launch.
+			EditorSettings *es = EditorSettings::get_singleton();
+			if (!es || !es->has_setting("sahm/welcome_shown") || !bool(es->get_setting("sahm/welcome_shown"))) {
+				AcceptDialog *welcome = memnew(AcceptDialog);
+				welcome->set_title(String::utf8("سهم 🏹"));
+				welcome->set_text(String::utf8("مرحبًا بك في سهم 🏹\nهنا فكرتك تتحول للعبة، من موبايلك.\nاضغط Create وابدأ أول مشروع!"));
+				welcome->set_ok_button_text(String::utf8("يلا نبدأ"));
+				welcome->connect(SceneStringName(confirmed), callable_mp(this, &ProjectManager::_sahm_welcome_dismissed));
+				welcome->connect(SNAME("canceled"), callable_mp(this, &ProjectManager::_sahm_welcome_dismissed));
+				add_child(welcome);
+				callable_mp((Window *)welcome, &Window::popup_centered).call_deferred(Size2i());
+			}
 		} break;
 
 		case NOTIFICATION_TRANSLATION_CHANGED: {
@@ -868,6 +943,9 @@ void ProjectManager::_update_project_buttons() {
 	run_btn->set_disabled(empty_selection || is_missing_project_selected);
 
 	erase_missing_btn->set_disabled(!project_list->is_any_project_missing());
+
+	sahm_has_selection = !empty_selection && !is_missing_project_selected;
+	_sahm_refresh_action_bar();
 }
 
 void ProjectManager::_open_options_popup() {
@@ -1501,6 +1579,12 @@ ProjectManager::ProjectManager() {
 		right_hbox->set_stretch_ratio(1.0);
 		title_bar->add_child(right_hbox);
 
+		sahm_theme_button = memnew(Button);
+		sahm_theme_button->set_flat(true);
+		sahm_theme_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_sahm_toggle_theme));
+		right_hbox->add_child(sahm_theme_button);
+		_sahm_update_theme_button();
+
 		quick_settings_button = memnew(Button);
 		quick_settings_button->set_flat(true);
 		quick_settings_button->set_text(TTRC("Settings"));
@@ -1589,6 +1673,24 @@ ProjectManager::ProjectManager() {
 			HBoxContainer *project_list_hbox = memnew(HBoxContainer);
 			local_projects_vb->add_child(project_list_hbox);
 			project_list_hbox->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+
+			// Sahm: big touch edit/run buttons under the list, shown when a project is tapped.
+			sahm_action_bar = memnew(HBoxContainer);
+			sahm_action_bar->hide();
+			local_projects_vb->add_child(sahm_action_bar);
+
+			Button *sahm_edit_btn = memnew(Button);
+			sahm_edit_btn->set_text("Edit Project");
+			sahm_edit_btn->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			sahm_edit_btn->set_custom_minimum_size(Size2(0, 52) * EDSCALE);
+			sahm_edit_btn->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_open_selected_projects_check_recovery_mode));
+			sahm_action_bar->add_child(sahm_edit_btn);
+
+			Button *sahm_run_btn = memnew(Button);
+			sahm_run_btn->set_text("Run");
+			sahm_run_btn->set_custom_minimum_size(Size2(110, 52) * EDSCALE);
+			sahm_run_btn->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_run_project));
+			sahm_action_bar->add_child(sahm_run_btn);
 
 			project_list_panel = memnew(PanelContainer);
 			project_list_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
