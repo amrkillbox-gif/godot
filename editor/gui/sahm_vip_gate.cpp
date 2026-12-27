@@ -174,8 +174,9 @@ void SahmVipGate::_on_request_completed(int p_result, int p_response_code, const
 		return;
 	}
 
-	String text;
-	text.parse_utf8((const char *)p_body.ptr(), p_body.size());
+	// String has no parse_utf8 member in 4.7.2; the static String::utf8
+	// builds a String from a UTF-8 buffer with an explicit length.
+	const String text = String::utf8((const char *)p_body.ptr(), (int)p_body.size());
 	Ref<JSON> json;
 	json.instantiate();
 	if (json->parse(text) != OK || json->get_data().get_type() != Variant::DICTIONARY) {
@@ -246,7 +247,7 @@ SahmVipGate::SahmVipGate() {
 	add_child(center);
 
 	PanelContainer *panel = memnew(PanelContainer);
-	panel->add_theme_stylebox_override("panel", _make_style(Color(0.11, 0.07, 0.22, 1.0), 18));
+	panel->add_theme_style_override("panel", _make_style(Color(0.11, 0.07, 0.22, 1.0), 18));
 	panel->set_custom_minimum_size(Size2(420, 0));
 	center->add_child(panel);
 
@@ -293,10 +294,10 @@ SahmVipGate::SahmVipGate() {
 	activate_button->add_theme_color_override("font_color", Color(1, 1, 1));
 	activate_button->add_theme_color_override("font_hover_color", Color(1, 1, 1));
 	activate_button->add_theme_color_override("font_pressed_color", Color(1, 1, 1));
-	activate_button->add_theme_stylebox_override("normal", _make_style(Color(0.486, 0.227, 0.929, 1.0), 12)); // Sahm purple #7C3AED.
-	activate_button->add_theme_stylebox_override("hover", _make_style(Color(0.545, 0.31, 0.965, 1.0), 12));
-	activate_button->add_theme_stylebox_override("pressed", _make_style(Color(0.42, 0.18, 0.82, 1.0), 12));
-	activate_button->add_theme_stylebox_override("disabled", _make_style(Color(0.35, 0.3, 0.5, 1.0), 12));
+	activate_button->add_theme_style_override("normal", _make_style(Color(0.486, 0.227, 0.929, 1.0), 12)); // Sahm purple #7C3AED.
+	activate_button->add_theme_style_override("hover", _make_style(Color(0.545, 0.31, 0.965, 1.0), 12));
+	activate_button->add_theme_style_override("pressed", _make_style(Color(0.42, 0.18, 0.82, 1.0), 12));
+	activate_button->add_theme_style_override("disabled", _make_style(Color(0.35, 0.3, 0.5, 1.0), 12));
 	activate_button->connect("pressed", callable_mp(this, &SahmVipGate::_on_activate_pressed));
 	vbox->add_child(activate_button);
 
