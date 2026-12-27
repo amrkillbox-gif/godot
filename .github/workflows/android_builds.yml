@@ -30,18 +30,16 @@ jobs:
             scons-flags: >-
               arch=arm64
               production=yes
+              optimize=size
 
-          - name: Template arm32 (target=template_debug, arch=arm32)
-            cache-name: android-template-arm32
+          - name: Templates (target=template_debug + template_release)
+            cache-name: android-export-templates
             target: template_debug
             instrumented_tests: false
-            scons-flags: arch=arm32
-
-          - name: Template arm64 (target=template_debug, arch=arm64)
-            cache-name: android-template-arm64
-            target: template_debug
-            instrumented_tests: true
-            scons-flags: arch=arm64
+            scons-flags: >-
+              arch=arm64
+              production=yes
+              optimize=size
 
     steps:
       - name: Checkout
@@ -74,6 +72,14 @@ jobs:
           platform: android
           target: ${{ matrix.target }}
 
+      - name: Compilation (template_release)
+        if: matrix.target == 'template_debug'
+        uses: ./.github/actions/godot-build
+        with:
+          scons-flags: ${{ env.SCONS_FLAGS }} ${{ matrix.scons-flags }}
+          platform: android
+          target: template_release
+
       - name: Save Godot build cache
         uses: ./.github/actions/godot-cache-save
         with:
@@ -87,41 +93,36 @@ jobs:
           ./gradlew generateGodotTemplates
           cd ../../..
           ls -l bin/
+          test -f bin/android_debug.apk
+          test -f bin/android_release.apk
+          test -f bin/android_source.zip
+          VERSION=$(python3 -c "import version; print(f'{version.major}.{version.minor}.{version.patch}.{version.status}')")
+          echo "$VERSION" > bin/version.txt
+          cd bin
+          zip -j sahm-export-templates.tpz \
+            android_debug.apk \
+            android_release.apk \
+            android_source.zip \
+            godot-lib.template_debug.aar \
+            godot-lib.template_release.aar \
+            version.txt
+          cd ..
+          rm -f bin/*-native-symbols.zip
+          ls -l bin/
 
       - name: Generate Godot editor
         if: matrix.target == 'editor'
         run: |
           cd platform/android/java
           ./gradlew generateGodotEditor
-          ./gradlew generateGodotHorizonOSEditor
-          ./gradlew generateGodotPicoOSEditor
           cd ../../..
+          rm -f bin/android_editor_builds/*.aab
           ls -l bin/android_editor_builds/
-
-          # Separate different editors for multiple artifacts
-          mkdir horizonos
-          mv bin/android_editor_builds/*-horizonos-* horizonos
-          mkdir picoos
-          mv bin/android_editor_builds/*-picoos-* picoos
 
       - name: Upload artifact
         uses: ./.github/actions/upload-artifact
         with:
           name: ${{ matrix.cache-name }}
-
-      - name: Upload artifact (Horizon OS)
-        if: matrix.target == 'editor'
-        uses: ./.github/actions/upload-artifact
-        with:
-          name: ${{ matrix.cache-name }}-horizonos
-          path: horizonos
-
-      - name: Upload artifact (PICO OS)
-        if: matrix.target == 'editor'
-        uses: ./.github/actions/upload-artifact
-        with:
-          name: ${{ matrix.cache-name }}-picoos
-          path: picoos
 
       - name: Generate Instrumented test APKs
         if: matrix.instrumented_tests && github.repository == 'godotengine/godot' && github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
