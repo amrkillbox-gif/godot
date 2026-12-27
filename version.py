@@ -1,5 +1,5 @@
 short_name = "godot"
-name = "Godot Engine"
+name = "Sahm Engine"
 major = 4
 minor = 7
 patch = 2

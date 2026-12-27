@@ -276,7 +276,7 @@ EditorThemeManager::ThemeConfiguration EditorThemeManager::_create_theme_config(
 			config.corner_radius = 3;
 		} else { // Default
 			config.draw_relationship_lines = config.default_relationship_lines;
-			config.corner_radius = config.default_corner_radius;
+			config.corner_radius = 12; // Sahm: softer, rounder corners.
 		}
 
 		EditorSettings::get_singleton()->set_initial_value("interface/theme/draw_relationship_lines", config.draw_relationship_lines);
@@ -356,9 +356,11 @@ EditorThemeManager::ThemeConfiguration EditorThemeManager::_create_theme_config(
 				preset_accent_color = Color(0.15, 0.55, 0.82);
 				preset_base_color = Color(0.89, 0.86, 0.79);
 				preset_contrast = light_contrast;
-			} else { // Default
-				preset_accent_color = Color(0.337, 0.62, 1.0);
-				preset_base_color = Color(0.161, 0.161, 0.161);
+			} else { // Default (Sahm soft light)
+				preset_accent_color = Color(0.427, 0.157, 0.851);
+				preset_base_color = Color(0.902, 0.882, 0.973);
+				preset_contrast = light_contrast;
+				preset_icon_saturation = 1;
 			}
 
 			config.accent_color = preset_accent_color;
