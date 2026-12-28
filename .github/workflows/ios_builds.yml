@@ -8,7 +8,6 @@ env:
     debug_symbols=no
     optimize=size
     arch=arm64
-    generate_bundle=yes
 
 jobs:
   ios-editor:
@@ -50,23 +49,164 @@ jobs:
           ls -la bin/ || true
           find bin -maxdepth 3 | head -100 || true
 
-      - name: Build unsigned app with Xcode
+      # NOTE: generate_bundle=yes only packages template_release/template_debug
+      # libraries (platform_methods.generate_bundle_apple_embedded), so with
+      # target=editor it produces bin/godot_ios.zip with EMPTY xcframeworks
+      # and deletes bin/ios_xcode. That is why build #2 found no .xcodeproj.
+      # Assemble the Xcode project manually from the same template the
+      # exporter uses (misc/dist/apple_embedded_xcode), fill its $placeholders
+      # the way EditorExportPlatformAppleEmbedded/IOS do, and inject the
+      # editor static library as Sahm.xcframework.
+      - name: Assemble Xcode project and build unsigned app
         run: |
           set -euxo pipefail
-          PROJ=$(find bin -name "*.xcodeproj" -maxdepth 3 | head -1)
-          echo "Project: $PROJ"
-          xcodebuild -list -project "$PROJ"
-          SCHEME=$(xcodebuild -list -json -project "$PROJ" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['project']['schemes'][0])")
-          echo "Scheme: $SCHEME"
-          xcodebuild -project "$PROJ" -scheme "$SCHEME" \
+          LIB=$(ls bin/libgodot.ios.editor*.a | head -1)
+          echo "Editor library: $LIB"
+          test -n "$LIB"
+          rm -rf build/ios_xcode
+          mkdir -p build
+          cp -R misc/dist/apple_embedded_xcode build/ios_xcode
+          cd build/ios_xcode
+          # Rename template to Sahm (exporter replaces godot_apple_embedded
+          # with the binary name in every path).
+          mv godot_apple_embedded.xcodeproj Sahm.xcodeproj
+          mv godot_apple_embedded Sahm
+          mv Sahm/godot_apple_embedded-Info.plist Sahm/Sahm-Info.plist
+          mv Sahm/godot_apple_embedded.entitlements Sahm/Sahm.entitlements
+          mv Sahm.xcodeproj/xcshareddata/xcschemes/godot_apple_embedded.xcscheme \
+             Sahm.xcodeproj/xcshareddata/xcschemes/Sahm.xcscheme
+          # Editor needs no game .pck; an empty one can be auto-detected as
+          # the main pack, so drop it (references removed in python below).
+          rm -f data.pck
+          # Inject editor library into the release xcframework, renamed the
+          # way the exporter renames libgodot.ios.release.xcframework.
+          rm -rf libgodot.ios.debug.xcframework libgodot.visionos.*.xcframework \
+                 libgodot_camera.*.xcframework
+          mv libgodot.ios.release.xcframework Sahm.xcframework
+          cp "$GITHUB_WORKSPACE/$LIB" Sahm.xcframework/ios-arm64/libgodot.a
+          rm -rf Sahm.xcframework/ios-arm64_x86_64-simulator
+          python3 - <<'PY'
+          import os, plistlib, re
+
+          # Drop the simulator slice from the xcframework manifest.
+          p = "Sahm.xcframework/Info.plist"
+          with open(p, "rb") as f:
+              d = plistlib.load(f)
+          d["AvailableLibraries"] = [
+              lib for lib in d["AvailableLibraries"]
+              if lib.get("SupportedPlatformVariant") != "simulator"
+          ]
+          with open(p, "wb") as f:
+              plistlib.dump(d, f)
+
+          subs = {
+              "$binary": "Sahm",
+              "$name": "Sahm",
+              "$bundle_identifier": "com.sahm.engine",
+              "$short_version": "4.7.2",
+              "$version": "1",
+              "$signature": "????",
+              "$team_id": '""',
+              "$code_sign_identity_debug": "",
+              "$code_sign_identity_release": "",
+              "$code_sign_style_debug": "Manual",
+              "$code_sign_style_release": "Manual",
+              "$provisioning_profile_uuid_debug": "",
+              "$provisioning_profile_uuid_release": "",
+              "$provisioning_profile_specifier_debug": "",
+              "$provisioning_profile_specifier_release": "",
+              "$godot_archs": "arm64",
+              "$valid_archs": "arm64",
+              "$targeted_device_family": "1,2",
+              "$sdkroot": "iphoneos",
+              "$os_deployment_target": "IPHONEOS_DEPLOYMENT_TARGET = 14.0;",
+              "$linker_flags": "",
+              "$modules_buildfile": "",
+              "$modules_fileref": "",
+              "$modules_buildphase": "",
+              "$modules_buildgrp": "",
+              "$moltenvk_buildfile": "",
+              "$moltenvk_fileref": "",
+              "$moltenvk_buildphase": "",
+              "$moltenvk_buildgrp": "",
+              "$additional_pbx_files": "",
+              "$additional_pbx_frameworks_build": "",
+              "$additional_pbx_frameworks_refs": "",
+              "$additional_pbx_resources_build": "",
+              "$additional_pbx_resources_refs": "",
+              "$pbx_embeded_frameworks": "",
+              "$pbx_locale_file_reference": "",
+              "$pbx_locale_build_reference": "",
+              "$pbx_launch_screen_file_reference": '90DD2D9D24B36E8000717FE1 = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; path = "Launch Screen.storyboard"; sourceTree = "<group>"; };',
+              "$pbx_launch_screen_copy_files": "90DD2D9D24B36E8000717FE1 /* Launch Screen.storyboard */,",
+              "$pbx_launch_screen_build_phase": "90DD2D9E24B36E8000717FE1 /* Launch Screen.storyboard in Resources */,",
+              "$pbx_launch_screen_build_reference": "90DD2D9E24B36E8000717FE1 /* Launch Screen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 90DD2D9D24B36E8000717FE1 /* Launch Screen.storyboard */; };",
+              "$docs_in_place": "<false/>",
+              "$docs_sharing": "<false/>",
+              "$required_device_capabilities": "<string>arm64</string>",
+              "$camera_usage_description": "Sahm uses the camera only if your game asks for it.",
+              "$microphone_usage_description": "Sahm uses the microphone only if your game asks for it.",
+              "$photolibrary_usage_description": "Sahm accesses photos only if your game asks for it.",
+              "$interface_orientations": "\n".join(
+                  f"<string>UIInterfaceOrientation{o}</string>"
+                  for o in ["Portrait", "LandscapeLeft", "LandscapeRight"]
+              ),
+              "$ipad_interface_orientations": "\n".join(
+                  f"<string>UIInterfaceOrientation{o}</string>"
+                  for o in ["Portrait", "LandscapeLeft", "LandscapeRight"]
+              ),
+              "$additional_plist_content": "",
+              "$plist_launch_screen_name": "<key>UILaunchStoryboardName</key>\n<string>Launch Screen</string>",
+              "$entitlements_full": "",
+              "$cpp_code": "",
+              "$default_build_config": "Release",
+          }
+          # Longest keys first so e.g. $provisioning_profile_uuid_debug is
+          # replaced before any shorter prefix.
+          keys = sorted(subs, key=len, reverse=True)
+          files = [
+              "Sahm.xcodeproj/project.pbxproj",
+              "Sahm.xcodeproj/project.xcworkspace/contents.xcworkspacedata",
+              "Sahm.xcodeproj/xcshareddata/xcschemes/Sahm.xcscheme",
+              "Sahm/Sahm-Info.plist",
+              "Sahm/Sahm.entitlements",
+              "Sahm/export_options.plist",
+              "Sahm/dummy.cpp",
+              "Sahm/Launch Screen.storyboard",
+              "PrivacyInfo.xcprivacy",
+          ]
+          for path in files:
+              if not os.path.exists(path):
+                  continue
+              with open(path, encoding="utf-8", errors="ignore") as f:
+                  text = f.read()
+              # Remove .pck references (editor ships without a game pack).
+              text = "\n".join(
+                  line for line in text.splitlines() if "$binary.pck" not in line
+              ) + "\n"
+              for k in keys:
+                  text = text.replace(k, subs[k])
+              left = re.findall(r"\$[a-z_]+", text)
+              if left:
+                  raise SystemExit(f"Unfilled placeholders in {path}: {sorted(set(left))}")
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(text)
+          print("Placeholders filled OK")
+          PY
+          cd "$GITHUB_WORKSPACE"
+          xcodebuild -list -project build/ios_xcode/Sahm.xcodeproj
+          xcodebuild -project build/ios_xcode/Sahm.xcodeproj -target Sahm \
             -configuration Release -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build/ios-derived \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            DEVELOPMENT_TEAM= \
             build
-          APP=$(find build/ios-derived -name "*.app" -path "*Release-iphoneos*" | head -1)
+          APP=$(find build/ios-derived -name "Sahm.app" -path "*Release-iphoneos*" | head -1)
           echo "App: $APP"
           test -n "$APP"
+          rm -rf Payload
           mkdir -p Payload
           cp -R "$APP" Payload/Sahm.app
           zip -qry bin/Sahm-unsigned.ipa Payload
@@ -80,4 +220,3 @@ jobs:
           path: |
             bin/Sahm-unsigned.ipa
             bin/libgodot*.a
-            bin/ios_xcode/**
