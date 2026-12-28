@@ -1,21 +1,20 @@
 name: 🍏 iOS Builds
 on:
-  workflow_call:
   workflow_dispatch:
 
-# Global Settings
 env:
   SCONS_FLAGS: >-
-    dev_mode=yes
     module_text_server_fb_enabled=yes
     debug_symbols=no
+    optimize=size
+    arch=arm64
+    generate_bundle=yes
 
 jobs:
-  ios-template:
-    # From https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job#choosing-github-hosted-runners
+  ios-editor:
     runs-on: macos-26
-    name: Template (target=template_release)
-    timeout-minutes: 60
+    name: Editor (target=editor, unsigned IPA)
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -25,21 +24,60 @@ jobs:
 
       - name: Restore Godot build cache
         uses: ./.github/actions/godot-cache-restore
+        with:
+          cache-name: ios-editor
         continue-on-error: true
 
       - name: Setup Python and SCons
         uses: ./.github/actions/godot-deps
 
-      - name: Compilation (arm64)
+      - name: Compilation (editor arm64)
         uses: ./.github/actions/godot-build
         with:
           scons-flags: ${{ env.SCONS_FLAGS }}
           platform: ios
-          target: template_release
+          target: editor
 
       - name: Save Godot build cache
         uses: ./.github/actions/godot-cache-save
+        with:
+          cache-name: ios-editor
         continue-on-error: true
 
+      - name: Inspect bundle
+        if: always()
+        run: |
+          ls -la bin/ || true
+          find bin -maxdepth 3 | head -100 || true
+
+      - name: Build unsigned app with Xcode
+        run: |
+          set -euxo pipefail
+          PROJ=$(find bin -name "*.xcodeproj" -maxdepth 3 | head -1)
+          echo "Project: $PROJ"
+          xcodebuild -list -project "$PROJ"
+          SCHEME=$(xcodebuild -list -json -project "$PROJ" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['project']['schemes'][0])")
+          echo "Scheme: $SCHEME"
+          xcodebuild -project "$PROJ" -scheme "$SCHEME" \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/ios-derived \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            build
+          APP=$(find build/ios-derived -name "*.app" -path "*Release-iphoneos*" | head -1)
+          echo "App: $APP"
+          test -n "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/Sahm.app
+          zip -qry bin/Sahm-unsigned.ipa Payload
+          ls -lh bin/Sahm-unsigned.ipa
+
       - name: Upload artifact
+        if: always()
         uses: ./.github/actions/upload-artifact
+        with:
+          name: ios-editor
+          path: |
+            bin/Sahm-unsigned.ipa
+            bin/libgodot*.a
+            bin/ios_xcode/**
