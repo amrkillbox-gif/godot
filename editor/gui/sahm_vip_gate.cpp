@@ -34,7 +34,6 @@
 #include "core/io/json.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
-#include "core/os/time.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
@@ -51,12 +50,6 @@
 // server in workspace/sahm-vip/server (see its README). The EditorSettings
 // key "sahm/vip_server_url" can override it while testing a staging server.
 static const char *SAHM_VIP_DEFAULT_SERVER_URL = "https://sahm-vip-server.vercel.app/api/activate";
-
-// Set when a saved activation is cleared because the month ran out (or the
-// activation predates expiry and has no stored end date), so the gate can
-// explain why it is asking for a code again.
-static bool sahm_vip_subscription_ended = false;
-static bool sahm_vip_needs_reentry = false;
 
 static Ref<StyleBoxFlat> _make_style(const Color &p_color, int p_radius) {
 	Ref<StyleBoxFlat> style;
@@ -113,22 +106,9 @@ bool SahmVipGate::is_activated() {
 	if (es->has_setting("sahm/vip_device") && String(es->get_setting("sahm/vip_device")) != _device_id_hash()) {
 		return false;
 	}
-	// One month from first activation. expires_at is Unix seconds from the
-	// server; Time::get_unix_time_from_system() is the C++ name (the script
-	// name differs). Activations saved before expiry existed have no end
-	// date: clear them so the same code is entered once more and the server
-	// returns its real end date (counted from the first activation).
-	const int64_t expires_at = es->has_setting("sahm/vip_expires_at") ? int64_t(es->get_setting("sahm/vip_expires_at")) : 0;
-	const int64_t now = int64_t(Time::get_singleton()->get_unix_time_from_system());
-	if (expires_at <= 0 || now >= expires_at) {
-		sahm_vip_subscription_ended = expires_at > 0;
-		sahm_vip_needs_reentry = expires_at <= 0;
-		es->erase("sahm/vip_activated");
-		es->erase("sahm/vip_token");
-		es->erase("sahm/vip_expires_at");
-		es->save();
-		return false;
-	}
+	// Sahm VIP is a one-time lifetime purchase: a saved activation never
+	// expires, including activations saved under the old monthly model
+	// (any stored sahm/vip_expires_at is ignored).
 	return true;
 }
 
@@ -211,20 +191,15 @@ void SahmVipGate::_on_request_completed(int p_result, int p_response_code, const
 	if (bool(data.get("ok", false))) {
 		EditorSettings *es = EditorSettings::get_singleton();
 		if (es) {
-			int64_t expires_at = int64_t(data.get("expires_at", 0));
-			if (expires_at <= 0) {
-				// Older server without expiry: fall back to 30 days from now
-				// so the gate does not ask again on the next launch.
-				expires_at = int64_t(Time::get_singleton()->get_unix_time_from_system()) + 30 * 24 * 60 * 60;
-			}
+			// Lifetime activation: saved on this device with no end date.
 			es->set_setting("sahm/vip_activated", true);
 			es->set_setting("sahm/vip_token", String(data.get("token", "")));
 			es->set_setting("sahm/vip_device", _device_id_hash());
-			es->set_setting("sahm/vip_expires_at", expires_at);
+			if (es->has_setting("sahm/vip_expires_at")) {
+				es->erase("sahm/vip_expires_at");
+			}
 			es->save();
 		}
-		sahm_vip_subscription_ended = false;
-		sahm_vip_needs_reentry = false;
 		queue_free();
 		return;
 	}
@@ -234,8 +209,6 @@ void SahmVipGate::_on_request_completed(int p_result, int p_response_code, const
 		_set_status(String::utf8("الكود ده مش صحيح. راجعه واكتبه زي ما وصلك بالظبط."), true);
 	} else if (error == "already_used_other_device") {
 		_set_status(String::utf8("الكود ده اتفعّل قبل كده على جهاز تاني، وكل كود يعمل على جهاز واحد فقط."), true);
-	} else if (error == "expired") {
-		_set_status(String::utf8("اشتراكك خلص، الكود ده كان لمدة شهر وعدّى. اشتري كود جديد من الموقع واكتبه هنا عشان تفتح المحرك."), true);
 	} else if (error == "revoked") {
 		_set_status(String::utf8("الكود ده اتلغى. لو اشتريت فعلاً، كلّم الدعم."), true);
 	} else if (error == "rate_limited") {
@@ -340,14 +313,9 @@ SahmVipGate::SahmVipGate() {
 	status_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	status_label->add_theme_font_size_override("font_size", 17);
 	vbox->add_child(status_label);
-	if (sahm_vip_subscription_ended) {
-		_set_status(String::utf8("اشتراكك خلص بعد شهر. اشتري كود جديد من الموقع واكتبه هنا عشان تفتح المحرك."), true);
-	} else if (sahm_vip_needs_reentry) {
-		_set_status(String::utf8("حدّثنا نظام الاشتراك الشهري. اكتب كودك مرة واحدة تاني عشان يتسجل تاريخ انتهائه."), false);
-	}
 
 	Label *hint = memnew(Label);
-	hint->set_text(String::utf8("كل كود يعمل على جهاز واحد فقط ولمدة شهر من أول تفعيل. التفعيل بيتحفظ على جهازك ومش هيتطلب منك كل مرة."));
+	hint->set_text(String::utf8("كل كود يعمل على جهاز واحد فقط ومدى الحياة، من غير انتهاء ولا تجديد. التفعيل بيتحفظ على جهازك ومش هيتطلب منك كل مرة."));
 	hint->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	hint->add_theme_font_size_override("font_size", 15);
