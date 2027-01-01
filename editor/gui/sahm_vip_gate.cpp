@@ -129,6 +129,29 @@ void SahmVipGate::_set_status(const String &p_text, bool p_is_error) {
 	status_label->add_theme_color_override("font_color", p_is_error ? Color(1.0, 0.45, 0.45) : Color(0.75, 0.7, 0.95));
 }
 
+void SahmVipGate::_update_activate_button_color() {
+	if (!activate_button || !code_edit) {
+		return;
+	}
+	// Empty code field: gray button. As soon as a code is typed the button
+	// turns Sahm purple (#7C3AED), and clearing the field grays it again.
+	// The disabled style (while verifying) is left untouched.
+	const bool has_code = !code_edit->get_text().strip_edges().is_empty();
+	if (has_code) {
+		activate_button->add_theme_style_override("normal", _make_style(Color(0.486, 0.227, 0.929, 1.0), 12)); // Sahm purple #7C3AED.
+		activate_button->add_theme_style_override("hover", _make_style(Color(0.545, 0.31, 0.965, 1.0), 12));
+		activate_button->add_theme_style_override("pressed", _make_style(Color(0.42, 0.18, 0.82, 1.0), 12));
+	} else {
+		activate_button->add_theme_style_override("normal", _make_style(Color(0.45, 0.45, 0.48, 1.0), 12)); // Gray.
+		activate_button->add_theme_style_override("hover", _make_style(Color(0.52, 0.52, 0.55, 1.0), 12));
+		activate_button->add_theme_style_override("pressed", _make_style(Color(0.38, 0.38, 0.41, 1.0), 12));
+	}
+}
+
+void SahmVipGate::_on_code_text_changed(const String &) {
+	_update_activate_button_color();
+}
+
 void SahmVipGate::_on_activate_pressed() {
 	if (request_in_flight) {
 		return;
@@ -301,11 +324,11 @@ SahmVipGate::SahmVipGate() {
 	activate_button->add_theme_color_override("font_color", Color(1, 1, 1));
 	activate_button->add_theme_color_override("font_hover_color", Color(1, 1, 1));
 	activate_button->add_theme_color_override("font_pressed_color", Color(1, 1, 1));
-	activate_button->add_theme_style_override("normal", _make_style(Color(0.486, 0.227, 0.929, 1.0), 12)); // Sahm purple #7C3AED.
-	activate_button->add_theme_style_override("hover", _make_style(Color(0.545, 0.31, 0.965, 1.0), 12));
-	activate_button->add_theme_style_override("pressed", _make_style(Color(0.42, 0.18, 0.82, 1.0), 12));
 	activate_button->add_theme_style_override("disabled", _make_style(Color(0.35, 0.3, 0.5, 1.0), 12));
 	activate_button->connect("pressed", callable_mp(this, &SahmVipGate::_on_activate_pressed));
+	// Button starts gray (empty field) and turns purple while a code is typed.
+	code_edit->connect("text_changed", callable_mp(this, &SahmVipGate::_on_code_text_changed));
+	_update_activate_button_color();
 	vbox->add_child(activate_button);
 
 	status_label = memnew(Label);

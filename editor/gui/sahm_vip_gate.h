@@ -52,6 +52,8 @@ class SahmVipGate : public Control {
 	static String _device_id_hash();
 	static String _normalize_code(const String &p_code);
 	void _set_status(const String &p_text, bool p_is_error);
+	void _update_activate_button_color();
+	void _on_code_text_changed(const String &p_new_text);
 	void _on_activate_pressed();
 	void _on_request_completed(int p_result, int p_response_code, const PackedStringArray &p_headers, const PackedByteArray &p_body);
 
